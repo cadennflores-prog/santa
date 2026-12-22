@@ -32,6 +32,9 @@ kbd { flex: none; width: 34px; height: 34px; display: grid; place-content: cente
 #toast.on { animation: toast 3.2s both; }
 @keyframes toast { 0% { opacity: 0; margin-top: 16px; } 8%, 78% { opacity: 1; margin-top: 0; } 100% { opacity: 0; } }
 
+#fps { position: absolute; right: 60px; top: 14px; font-size: 14px; font-weight: 800; text-shadow: 0 1px 4px #000; }
+@media (max-width: 760px) { #fps { right: 4px; top: 50px; } }
+
 /* ---- touch controls ---- */
 #touch { display: none; }
 .touch #touch { display: block; }

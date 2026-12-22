@@ -66,7 +66,7 @@ const World = {
       for (let i = 0; i <= n; i++) { const row = []; for (let j = 0; j <= n - i; j++) { const d = V.norm(V.add(V.add(V.mul(A, n - i - j), V.mul(B, i)), V.mul(D, j))), [m, g] = landAt(d); row.push([V.mul(d, PLANET_R + (m <= 0 ? noise(d, 22) * .22 - .1 : groundH(d))), d, m, g]); } rows.push(row); }
       for (let i = 0; i < n; i++) for (let j = 0; j < n - i; j++) { put(rows[i][j], rows[i + 1][j], rows[i][j + 1]); if (j < n - i - 1) put(rows[i + 1][j], rows[i + 1][j + 1], rows[i][j + 1]); }
     }
-    this.planet = new Mesh(out);
+    this.planet = splitMesh(out, 45); this.planet.forEach(m => { m.late = true; });
   },
   buildRegion(r, ri) {
     const g = new Geo(), rnd = rng(100 + ri * 17), solid = []; // solid: [dir, radius]
@@ -120,14 +120,16 @@ const World = {
         else if (r.id === 'au') k < .35 ? palm(g, 0, 0, s) : k < .75 ? bushTree(g, 0, 0, s, 0x7f9a55, 0x93ab66, 0xd8cdbb) : rock(g, 0, 0, s, 0xa23d24);
       });
     }
-    this.chunks.push({ c: r.c, r: r.r + .1, mesh: g.mesh() });
+    this.chunks.push(...g.split(26));
   },
   // lowest height the sleigh may fly at here: the ground, or the roof of whatever is below
   floorAt(d) { let h = groundH(d); for (const b of this.bumps) if (V.dot(d, b[0]) > .97) { const s = surfDist(d, b[0]); h = Math.max(h, groundH(b[0]) + b[2] * smooth(1 - (s - b[1]) / 6)); } return h + .1; },
   draw(eye) {
     const up = V.norm(eye), horizon = Math.acos(clamp(PLANET_R / V.len(eye), -1, 1)) + .22;
-    R3.draw(this.planet, null, false);
-    for (const c of this.chunks) if (Math.acos(clamp(V.dot(up, c.c), -1, 1)) < c.r + horizon) R3.draw(c.mesh);
+    // skip everything hidden behind the curve of the planet
+    const near = m => { const l = V.len(m.c); return Math.acos(clamp(V.dot(up, m.c) / l, -1, 1)) < horizon + Math.asin(Math.min(1, m.r / l)); };
+    for (const m of this.planet) if (near(m)) R3.draw(m, null, false);
+    for (const m of this.chunks) if (near(m)) R3.draw(m);
     for (const l of this.lamps) if (V.dot(up, l.d) > .55) R3.pt(l.p, l.c, l.s, .55);
   }
 };

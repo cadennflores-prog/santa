@@ -44,12 +44,12 @@ const Last = {
   built: false, sens: 1, calm: 0,
   build() {
     if (this.built) return; this.built = true; this.boxes = [];
-    const g = new Geo(), r = rng(2412), solid = (x, z, w, d, h) => this.boxes.push([x - w / 2, 0, z - d / 2, x + w / 2, h, z + d / 2]);
+    const land = new Geo(), g = new Geo(), r = rng(2412), solid = (x, z, w, d, h) => this.boxes.push([x - w / 2, 0, z - d / 2, x + w / 2, h, z + d / 2]);
     // snowy ground in little tiles, with a cleared road up the middle
     const E = EDGE + 26, st = 3, H = (x, z) => { const o = Math.max(Math.abs(x), Math.abs(z)) - EDGE - 2; return o > 0 ? Math.min(7, o * .4) + noise([x, 0, z], .15) * 1.2 : 0; };
     for (let x = -E; x < E; x += st) for (let z = -E; z < E; z += st) {
       const k = noise([x, 0, z], .13) * .5 + .5, road = Math.abs(x) < 4 && Math.abs(z) < 33 || Math.abs(z + 4) < 3 && Math.abs(x) < 33, col = V.lerp(rgb(road ? 0xb9c6da : 0xe9f1ff), rgb(road ? 0xa7b5cc : 0xc7d8f2), k);
-      const p = [[x, H(x, z), z], [x + st, H(x + st, z), z], [x + st, H(x + st, z + st), z + st], [x, H(x, z + st), z + st]]; g.quad(p[0], p[1], p[2], p[3], [x, -99, z], col);
+      const p = [[x, H(x, z), z], [x + st, H(x + st, z), z], [x + st, H(x + st, z + st), z + st], [x, H(x, z + st), z + st]]; land.quad(p[0], p[1], p[2], p[3], [x, -99, z], col);
     }
     const house = (x, z, turn, style, col, s = 1.25) => { g.at(x, 0, z, turn, s, g => modelHouse(g, style, col)); const q = Math.abs(Math.sin(turn)) > .5; solid(x, z, (q ? 5.4 : 6.8) * s, (q ? 6.8 : 5.4) * s, 9); };
     const Q = Math.PI / 2; house(-21, -17, Q, 'cabin', 0x99402f); house(-21, 7, Q, 'chalet', 0); house(-21, 27, Q, 'cabin', 0x8c5a35); house(21, -17, -Q, 'chalet', 0); house(21, 7, -Q, 'cabin', 0x4f6f8c); house(21, 27, -Q, 'chalet', 0); house(0, -33, 0, 'chalet', 0, 1.35);
@@ -65,7 +65,7 @@ const Last = {
     // fence and forest all round
     for (let i = -EDGE; i < EDGE; i += 2) [[i + 1, -EDGE - .6, 0], [i + 1, EDGE + .6, 0], [-EDGE - .6, i + 1, 1], [EDGE + .6, i + 1, 1]].forEach(([x, z, t]) => { g.box(x, .4, z, t ? .1 : 2, .16, t ? 2 : .1, C.wood).box(x, .95, z, t ? .1 : 2, .16, t ? 2 : .1, C.wood).box(x, 0, z, .22, 1.35, .22, C.dkwood); });
     for (let i = 0; i < 90; i++) { const a = r() * 6.283, q = EDGE + 5 + r() * 15, x = clamp(Math.cos(a) * q * 1.4, -q, q), z = clamp(Math.sin(a) * q * 1.4, -q, q); g.at(0, H(x, z) - .2, 0, 0, 1, g => pine(g, x, z, 1.3 + r() * 1.1, true, r() < .08)); }
-    this.mesh = g.mesh();
+    this.map = [...g.split(18), ...land.split(32).map(m => { m.late = true; return m; })];
     const mk = f => { const q = new Geo(); f(q); return q.mesh(); };
     this.models = {}; for (const [k, t] of Object.entries(THIEVES)) this.models[k] = { body: mk(g => modelThief(g, t, k)), arm: mk(g => g.ball(0, -.22, 0, .12, t.coat, 0, 1, 2.3, 1, 8).ball(0, -.55, 0, .1, C.black, 0, 1, 1, 1, 7)), leg: mk(g => g.cyl(0, -.62, 0, .12, .15, .66, 8, 0x2a2f42).box(0, -.72, .07, .22, .14, .38, C.black)) };
     this.eGun = mk(g => g.box(0, -.05, .1, .08, .12, .5, C.black).box(0, -.2, -.05, .07, .18, .09, C.dkwood).cyl(0, 0, 0, .001, .001, .001, 3, C.black).box(0, 0, .4, .05, .05, .3, 0x565c6c)); this.bat = mk(g => g.at(0, 0, 0, 0, 1, g => g.cyl(0, 0, 0, .04, .09, 1.05, 8, 0xc98f55), 1.2));
@@ -211,7 +211,7 @@ const Last = {
   draw(t) {
     const p = this.p, end = Game.mode === 'lastend', sh = this.shake * .09; let e = this.eye(), f = this.aim(); if (end) { const a = t * .12; e = [Math.sin(a) * 27, 12, -4 + Math.cos(a) * 27]; f = V.norm(V.sub([0, 3, -4], e)); } else f = V.norm(V.add(f, [Math.sin(t * 61) * sh, Math.sin(t * 53) * sh, Math.sin(t * 47) * sh]));
     const env = { t, fov: 1.12 * (innerWidth < innerHeight ? 1.15 : 1), up: [0, 1, 0], eye: e, look: V.add(e, f), sun: V.norm([.45, .75, .4]), sunC: [.95, 1.12, 1.55], sky: [.3, .42, .78], gnd: [.13, .15, .3], fog: [.05, .1, .25], fogK: .00016, exp: 1.12, lights: [], shC: [p.x + f[0] * 14, 0, p.z + f[2] * 14], shR: 32, hor: [.05, .115, .3], top: [.006, .013, .05], aur: .8, dawn: 0 };
-    R3.draw(this.mesh);
+    for (const m of this.map) R3.draw(m, null, !m.late);
     if (this.blast) env.lights.push({ p: V.add(this.blast.p, [0, 1, 0]), c: [6, 3, 1], r: 16 }); if (this.flash > 0) env.lights.push({ p: V.mad(e, f, 1.4), c: [2.4, 1.5, .7], r: 9 });
     this.lampP.map(l => [Math.hypot(l[0] - p.x, l[2] - p.z), l]).sort((a, b) => a[0] - b[0]).forEach(([, l], i) => { R3.pt(l, [1, .62, .25], 2.4, .5); if (i < 4) env.lights.push({ p: l, c: [1.9, 1.15, .5], r: 11 }); }); R3.pt([0, 12.2, 2], [1, .8, .35], 6, .5); env.lights.push({ p: [0, 5, 7], c: [1.2, .8, .4], r: 12 });
     for (const q of this.foes) {
@@ -220,7 +220,7 @@ const Last = {
       if (q.t.melee) { at(D.arm, .42, 1.38, 0, sw); const w = at(D.arm, -.42, 1.38, 0, q.wind > 0 ? -.6 : -2.1 + sw * .3); R3.draw(this.bat, M.mul(w, M.trs(0, -.55, 0, 0, 1, .4))); } else { at(D.arm, .4, 1.36, 0, -1.25, -.35); at(D.arm, -.4, 1.36, 0, -1.35, .1); at(this.eGun, -.34, 1.3, .55, 0); if (q.wind > 0) R3.pt(M.pt(m, [-.34, 1.32, 1.3]), [1, .35, .15], .7 * s * (1 - q.wind), 1); }
       if (q.flash > 0) R3.pt([q.x, 1.2 * s, q.z], [1, 1, 1], 1.5 * s, .5);
     }
-    for (const b of this.shots) { if (b.boom) { R3.draw(b.mine ? this.ball : this.coal, M.trs(b.p[0], b.p[1], b.p[2], t * 7, 1, t * 5)); R3.pt(b.p, b.mine ? [1, .2, .2] : [1, .45, .1], 1.4, .5); } else { R3.pt(b.p, [1, .5, .12], .5, 1); R3.pt(V.mad(b.p, b.v, -.02), [1, .3, .05], .32, .7); } }
+    for (const b of this.shots) { if (b.boom) { R3.draw(b.mine ? this.ball : this.coal, M.trs(b.p[0], b.p[1], b.p[2], t * 7, b.mine ? Math.min(1, .3 + (3 - b.l) * 4) : 1, t * 5)); R3.pt(b.p, b.mine ? [1, .2, .2] : [1, .45, .1], 1.4, .5); } else { R3.pt(b.p, [1, .5, .12], .5, 1); R3.pt(V.mad(b.p, b.v, -.02), [1, .3, .05], .32, .7); } }
     for (const d of this.drops) { const y = .45 + Math.sin(t * 3 + d.x) * .1; R3.draw(d.kind === 'cookie' ? Actors.cookies : this.ammo, M.trs(d.x, y, d.z, t * 1.5, d.kind === 'cookie' ? 1.3 : 1)); R3.pt([d.x, y + .2, d.z], d.kind === 'cookie' ? [1, .8, .4] : [.3, 1, .5], 2, .35); }
     if (this.won) { R3.glow(World.beam, M.trs(0, 0, -28.3, t * .3, 1.4), [1.2, 1.2, 1.2]); if (end) R3.draw(Actors.gifts[0], M.trs(0, 0, -28.3, .3, 1.3)); }
     for (const a of this.parts) { const k = clamp(a.l / a.m, 0, 1); R3.pt(a.p, a.c, a.s * (.5 + k * .5), k); }

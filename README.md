@@ -21,6 +21,10 @@ A 3D Christmas game. Double-click `index.html` to play. No internet or install n
 
 On a phone or tablet you get a joystick and buttons.
 
+## If it runs slowly
+
+Pause and change **Graphics** to fast. **Show FPS** in the same menu shows the frame rate. On fast and smooth, the game also lowers its own detail when the frame rate drops.
+
 ## Files
 
 - `index.html` - the page, menus and on-screen display

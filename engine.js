@@ -73,8 +73,9 @@ class Geo {
   at(x, y, z, ry, s, fn, rx, rz) { this.push(M.trs(x, y, z, ry, s, rx, rz)); fn(this); return this.pop(); }
   tri(a, b, c, mid, col, e = 0, na, nb, nc) {
     const k = rgb(col), m = this.m;
-    let n = V.norm(V.cross(V.sub(b, a), V.sub(c, a)));
-    if (V.dot(n, V.sub(V.mul(V.add(V.add(a, b), c), 1 / 3), mid)) < 0) n = V.mul(n, -1);
+    let n = V.cross(V.sub(b, a), V.sub(c, a)); if (V.dot(n, n) < 1e-14) return; n = V.norm(n);
+    // make every triangle face outwards, so the graphics card can skip the ones facing away
+    if (V.dot(n, V.sub(V.mul(V.add(V.add(a, b), c), 1 / 3), mid)) < 0) { n = V.mul(n, -1);[b, c] = [c, b];[nb, nc] = [nc, nb]; }
     [[a, na], [b, nb], [c, nc]].forEach(([p, q]) => {
       q = q || n;
       const w = M.pt(m, p);
@@ -107,7 +108,7 @@ class Geo {
   }
   // smooth ball, stretched by sx,sy,sz. from/to cut it into domes (0 = top, 1 = bottom)
   ball(x, y, z, r, col, e, sx = 1, sy = 1, sz = 1, n = 10, from = 0, to = 1) {
-    const mid = [x, y, z], k = Math.max(4, n * .6 | 0);
+    const mid = [x, y, z], k = n < 6 ? 3 : Math.max(4, n * .6 | 0);
     const P = (i, j) => {
       const t = (from + (to - from) * i / k) * Math.PI, a = j / n * 6.28319;
       const q = [Math.sin(t) * Math.cos(a), Math.cos(t), Math.sin(t) * Math.sin(a)];
@@ -134,6 +135,14 @@ class Geo {
     this.push(M.basis(x, y, z, a)); this.box(0, -t / 2, l / 2, t, t, l, col, e); return this.pop();
   }
   mesh() { return new Mesh(new Float32Array(this.v)); }
+  split(size) { return splitMesh(this.v, size); }
+}
+// cut a big model into blocks, so blocks that are out of sight are never drawn
+function splitMesh(v, size) {
+  const cells = new Map(), out = [];
+  for (let i = 0; i < v.length; i += 30) { const k = [0, 1, 2].map(a => Math.floor((v[i + a] + v[i + 10 + a] + v[i + 20 + a]) / 3 / size)).join(); let c = cells.get(k); if (!c) cells.set(k, c = []); c.push(i); }
+  for (const c of cells.values()) { const d = new Float32Array(c.length * 30); c.forEach((s, j) => { for (let q = 0; q < 30; q++) d[j * 30 + q] = v[s + q]; }); out.push(new Mesh(d)); }
+  return out;
 }
 
 /* ---------- shaders ---------- */
@@ -148,15 +157,15 @@ uniform vec3 uEye,uSun,uSunC,uUp,uSky,uGnd,uFog; uniform float uFogK,uT,uExp; un
 uniform int uNL; uniform vec4 uLP[8]; uniform vec3 uLC[8];
 void main(){
   vec3 N=normalize(vN), E=uEye-vP; float d=length(E); E/=d;
-  float sh=1.;
-  if(uShOn && all(greaterThan(vS,vec3(0.))) && all(lessThan(vS,vec3(1.)))){
+  float sh=1., nl=dot(N,uSun);
+  if(uShOn && nl>0. && all(greaterThan(vS,vec3(0.))) && all(lessThan(vS,vec3(1.)))){
     float t=1./float(textureSize(uSh,0).x), z=vS.z-.0012; sh=0.;
     for(int i=0;i<4;i++) sh+=texture(uSh,vec3(vS.xy+vec2(float(i&1)*1.6-.8,float(i>>1)*1.6-.8)*t,z));
     sh*=.25; }
-  vec3 l=mix(uGnd,uSky,dot(N,uUp)*.5+.5)+uSunC*max(dot(N,uSun),0.)*sh;
-  for(int i=0;i<uNL;i++){ vec3 q=uLP[i].xyz-vP; float r=length(q), a=max(1.-r/uLP[i].w,0.); l+=uLC[i]*a*a*(max(dot(N,q/r),0.)*.8+.2); }
+  vec3 l=mix(uGnd,uSky,dot(N,uUp)*.5+.5)+uSunC*max(nl,0.)*sh;
+  for(int i=0;i<uNL;i++){ vec3 q=uLP[i].xyz-vP; float r2=dot(q,q), w=uLP[i].w; if(r2>w*w) continue; float r=sqrt(r2), a=1.-r/w; l+=uLC[i]*a*a*(max(dot(N,q/r),0.)*.8+.2); }
   float e=vE; if(e>=10.) e=(e-10.)*(.3+.7*smoothstep(-.3,.3,sin(uT*2.6+vC.r*5.+vC.g*9.+vC.b*3.)));
-  vec3 c=vC*l+vC*e; c+=uSky*pow(1.-max(dot(N,E),0.),3.)*.35*vC;
+  vec3 c=vC*l+vC*e; float rim=1.-max(dot(N,E),0.); c+=uSky*rim*rim*rim*.35*vC;
   c=mix(c,uFog,1.-exp(-d*d*uFogK));
   c*=uExp; c=c*(2.51*c+.03)/(c*(2.43*c+.59)+.14); o=vec4(pow(clamp(c,0.,1.),vec3(.4545)),1.);
 }`;
@@ -200,13 +209,16 @@ class Mesh {
     gl.bindVertexArray(this.vao); gl.bindBuffer(gl.ARRAY_BUFFER, this.vb); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
     [[0, 3, 0], [1, 3, 12], [2, 3, 24], [3, 1, 36]].forEach(([i, s, o]) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, s, gl.FLOAT, false, 40, o); });
     gl.bindVertexArray(null);
+    // a ball that fits around the whole mesh, used to tell if it is in view
+    const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (let i = 0; i < data.length; i += 10) for (let k = 0; k < 3; k++) { const q = data[i + k]; if (q < lo[k]) lo[k] = q; if (q > hi[k]) hi[k] = q; }
+    this.c = V.mul(V.add(lo, hi), .5); this.r = V.len(V.sub(hi, lo)) / 2; this.late = false;
   }
   free() { gl.deleteBuffer(this.vb); gl.deleteVertexArray(this.vao); }
 }
 const R3 = {
-  scale: 1, shadows: true, list: [], glows: [], pts: [], ident: M.id(),
+  scale: 1, maxDpr: 1.25, maxLights: 8, shadows: true, frame: 0, SM: null, list: [], glows: [], pts: [], ident: M.id(),
   init(canvas) {
-    gl = canvas.getContext('webgl2', { antialias: true, powerPreference: 'high-performance' });
+    gl = canvas.getContext('webgl2', { antialias: (window.devicePixelRatio || 1) < 1.6, alpha: false, powerPreference: 'high-performance' });
     if (!gl) return false;
     this.canvas = canvas;
     const prog = (v, f) => {
@@ -221,8 +233,7 @@ const R3 = {
       return { p, u };
     };
     this.pMain = prog(VS, FS); this.pDepth = prog(VS_D, FS_D); this.pGlow = prog(VS_G, FS_G); this.pPts = prog(VS_P, FS_P); this.pSky = prog(VS_S, FS_S);
-    this.shSize = 2048; this.shTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.shTex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, this.shSize, this.shSize, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
+    this.shTex = gl.createTexture(); this.shadowSize(1024);
     [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE],
       [gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE], [gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL]].forEach(a => gl.texParameteri(gl.TEXTURE_2D, a[0], a[1]));
     this.shFb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, this.shFb);
@@ -235,12 +246,23 @@ const R3 = {
     gl.enable(gl.DEPTH_TEST); this.nPt = 0;
     return true;
   },
+  shadowSize(n) { this.shSize = n; this.SM = null; gl.bindTexture(gl.TEXTURE_2D, this.shTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, n, n, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null); },
   resize() {
-    const c = this.canvas, d = Math.min(window.devicePixelRatio || 1, 2) * this.scale, w = Math.max(1, c.clientWidth * d | 0), h = Math.max(1, c.clientHeight * d | 0);
+    const c = this.canvas, d = Math.min(window.devicePixelRatio || 1, this.maxDpr) * this.scale, w = Math.max(1, c.clientWidth * d | 0), h = Math.max(1, c.clientHeight * d | 0);
     if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
     this.asp = w / h;
   },
-  draw(mesh, m, cast = true) { this.list.push([mesh, m || this.ident, cast]); },
+  draw(mesh, m, cast = true) { this.list.push([mesh, m || this.ident, cast, 0, null, 0]); },
+  // work out where everything is, drop what the camera cannot see, and put near things first
+  sort(VP, eye) {
+    const pl = [[1, 0], [-1, 0], [1, 1], [-1, 1], [1, 2]].map(([s, r]) => { const p = [0, 1, 2, 3].map(i => VP[i * 4 + 3] + s * VP[i * 4 + r]), l = Math.hypot(p[0], p[1], p[2]); return p.map(q => q / l); }), see = [];
+    for (const d of this.list) {
+      const m = d[1], c = d[4] = m === this.ident ? d[0].c : M.pt(m, d[0].c), r = d[5] = d[0].r * (m === this.ident ? 1 : Math.hypot(m[0], m[1], m[2])); let ok = true;
+      for (let i = 0; i < 5 && ok; i++) { const p = pl[i]; ok = p[0] * c[0] + p[1] * c[1] + p[2] * c[2] + p[3] > -r; }
+      if (ok) { d[3] = Math.hypot(c[0] - eye[0], c[1] - eye[1], c[2] - eye[2]) - r + (d[0].late ? 1e4 : 0); see.push(d); }
+    }
+    return see.sort((a, b) => a[3] - b[3]);
+  },
   glow(mesh, m, tint) { this.glows.push([mesh, m || this.ident, tint]); },
   // one soft round light dot
   pt(p, c, s, k = 1) {
@@ -252,28 +274,32 @@ const R3 = {
     this.resize();
     const P = M.persp(e.fov, this.asp, .3, 700), Vw = M.look(e.eye, e.look, e.up), VP = M.mul(P, Vw);
     const side = Math.abs(V.dot(e.sun, e.up)) > .98 ? [1, 0, 0] : e.up;
-    const SM = M.mul(M.ortho(e.shR, 1, e.shR * 4), M.look(V.mad(e.shC, e.sun, e.shR * 2), e.shC, side));
-    if (this.shadows) {
+    const see = this.sort(VP, e.eye); gl.enable(gl.CULL_FACE); this.frame++;
+    // shadows are redrawn every second frame, which nobody can see but saves a lot of work
+    if (this.shadows && (!this.SM || this.frame % 2 || this.lastR !== e.shR)) {
+      const SM = this.SM = M.mul(M.ortho(e.shR, 1, e.shR * 4), M.look(V.mad(e.shC, e.sun, e.shR * 2), e.shC, side)); this.lastR = e.shR;
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.shFb); gl.viewport(0, 0, this.shSize, this.shSize); gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.useProgram(this.pDepth.p); gl.uniformMatrix4fv(this.pDepth.u.uVP, false, SM);
       gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(2, 3);
-      for (const [m, t, c] of this.list) if (c) { gl.uniformMatrix4fv(this.pDepth.u.uM, false, t); gl.bindVertexArray(m.vao); gl.drawArrays(gl.TRIANGLES, 0, m.n); }
+      for (const [m, t, c, , q, r] of this.list) if (c) { const s = M.pt(SM, q), w = 1 + r / e.shR; if (Math.abs(s[0]) > w || Math.abs(s[1]) > w) continue; gl.uniformMatrix4fv(this.pDepth.u.uM, false, t); gl.bindVertexArray(m.vao); gl.drawArrays(gl.TRIANGLES, 0, m.n); }
       gl.disable(gl.POLYGON_OFFSET_FILL); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     }
+    const SM = this.SM || this.ident;
     gl.viewport(0, 0, this.canvas.width, this.canvas.height); gl.clear(gl.DEPTH_BUFFER_BIT | gl.COLOR_BUFFER_BIT);
     let { p, u } = this.pMain; gl.useProgram(p);
     gl.uniformMatrix4fv(u.uVP, false, VP); gl.uniformMatrix4fv(u.uSM, false, SM);
     gl.uniform3fv(u.uEye, e.eye); gl.uniform3fv(u.uSun, e.sun); gl.uniform3fv(u.uSunC, e.sunC); gl.uniform3fv(u.uUp, e.up); gl.uniform3fv(u.uSky, e.sky); gl.uniform3fv(u.uGnd, e.gnd);
     gl.uniform3fv(u.uFog, e.fog); gl.uniform1f(u.uFogK, e.fogK); gl.uniform1f(u.uT, e.t); gl.uniform1f(u.uExp, e.exp); gl.uniform1i(u.uShOn, this.shadows ? 1 : 0);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.shTex); gl.uniform1i(u.uSh, 0);
-    const L = e.lights.slice(0, 8), lp = new Float32Array(32), lc = new Float32Array(24); L.forEach((l, i) => { lp.set([...l.p, l.r], i * 4); lc.set(l.c, i * 3); });
+    const L = e.lights.slice(0, this.maxLights), lp = new Float32Array(32), lc = new Float32Array(24); L.forEach((l, i) => { lp.set([...l.p, l.r], i * 4); lc.set(l.c, i * 3); });
     gl.uniform1i(u.uNL, L.length); gl.uniform4fv(u.uLP, lp); gl.uniform3fv(u.uLC, lc);
-    for (const [m, t] of this.list) { gl.uniformMatrix4fv(u.uM, false, t); gl.bindVertexArray(m.vao); gl.drawArrays(gl.TRIANGLES, 0, m.n); }
+    for (const [m, t] of see) { gl.uniformMatrix4fv(u.uM, false, t); gl.bindVertexArray(m.vao); gl.drawArrays(gl.TRIANGLES, 0, m.n); }
+    gl.disable(gl.CULL_FACE); this.drawn = see.length;
     // sky
     ({ p, u } = this.pSky); gl.useProgram(p); gl.depthFunc(gl.LEQUAL);
     const th = Math.tan(e.fov / 2), f = V.norm(V.sub(e.look, e.eye)), x = V.norm(V.cross(f, e.up)), y = V.cross(x, f);
     gl.uniform3fv(u.uX, V.mul(x, th * this.asp)); gl.uniform3fv(u.uY, V.mul(y, th)); gl.uniform3fv(u.uZ, f); gl.uniform3fv(u.uUp, e.up); gl.uniform3fv(u.uSun, e.sun);
-    gl.uniform3fv(u.uHor, e.hor); gl.uniform3fv(u.uTop, e.top); gl.uniform1f(u.uT, e.t); gl.uniform1f(u.uAur, e.aur); gl.uniform1f(u.uDawn, e.dawn);
+    gl.uniform3fv(u.uHor, e.hor); gl.uniform3fv(u.uTop, e.top); gl.uniform1f(u.uT, e.t); gl.uniform1f(u.uAur, this.maxLights > 4 ? e.aur : 0); gl.uniform1f(u.uDawn, e.dawn);
     gl.bindVertexArray(this.emptyVao); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.depthFunc(gl.LESS);
     // see-through glow on top
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false);

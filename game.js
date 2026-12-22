@@ -33,15 +33,14 @@ const Game = {
   init() {
     if (!R3.init($('view'))) { $('load').textContent = 'This game needs WebGL 2. Try a newer browser, or turn on graphics acceleration.'; return; }
     this.s = this.fresh('eve'); Actors.build(); World.build(); Input.init(); Last.wire(); this.resetFlight();
-    for (let i = 0; i < 520; i++) this.flakes.push([Math.random() * 60, Math.random() * 60, Math.random() * 60, .6 + Math.random() * .8]);
-    try { const o = JSON.parse(localStorage.getItem('santa-world-options') || '{}'); if (o.music === false) Snd.music = false; if (o.sfx === false) Snd.sfx = false; if (o.low) this.setLow(true); } catch (e) { }
+    for (let i = 0; i < 380; i++) this.flakes.push([Math.random() * 60, Math.random() * 60, Math.random() * 60, .6 + Math.random() * .8]);
+    this.setQ(1);
+    try { const o = JSON.parse(localStorage.getItem('santa-world-options') || '{}'); if (o.music === false) Snd.music = false; if (o.sfx === false) Snd.sfx = false; this.setQ(o.q === undefined ? (o.low ? 0 : 1) : o.q); this.fps = !!o.fps; } catch (e) { }
     this.wire(); this.refreshOptions(); $('load').hidden = true; UI.show('title'); $('cont').hidden = !this.load(true);
-    let last = performance.now(), acc = 0, n = 0;
+    let last = performance.now(), skip = 0;
     const loop = now => {
-      requestAnimationFrame(loop); const raw = (now - last) / 1000; last = now; const dt = Math.min(raw, .05);
-      // if the computer is struggling, draw fewer pixels
-      if (raw < .3) { acc += raw; if (++n === 90) { const f = n / acc; if (f < 40 && R3.scale > .55) R3.scale -= .12; else if (f > 57 && R3.scale < (this.low ? .7 : 1)) R3.scale = Math.min(this.low ? .7 : 1, R3.scale + .04); acc = n = 0; } }
-      this.step(dt); this.draw(dt);
+      requestAnimationFrame(loop); if (document.hidden) { last = now; return; } const raw = (now - last) / 1000; last = now; const dt = Math.min(raw, .05);
+      this.step(dt); if (this.paused && ++skip % 6) return; this.draw(dt); if (!this.paused && raw < .3) this.tune(raw);
     };
     requestAnimationFrame(loop);
   },
@@ -50,11 +49,19 @@ const Game = {
     on('play', () => this.begin(this.fresh('eve'))); on('modesB', () => UI.show('modes')); on('back', () => UI.show('title')); on('lastB', () => Last.begin()); on('menuB', () => this.toTitle());
     on('eve', () => this.begin(this.fresh('eve'))); on('relax', () => this.begin(this.fresh('relax'))); on('cont', () => { const s = this.load(); if (s) this.begin(s); });
     on('pauseB', () => this.pause()); on('resume', () => this.resume()); on('quit', () => { this.save(); this.toTitle(); }); on('again', () => { if (this.mode === 'lastend') Last.begin(); else this.begin(this.fresh(this.s.mode)); });
-    on('oMusic', () => { Snd.set('music', !Snd.music); this.refreshOptions(); }); on('oSfx', () => { Snd.set('sfx', !Snd.sfx); this.refreshOptions(); }); on('oLow', () => { this.setLow(!this.low); this.refreshOptions(); });
+    on('oMusic', () => { Snd.set('music', !Snd.music); this.refreshOptions(); }); on('oSfx', () => { Snd.set('sfx', !Snd.sfx); this.refreshOptions(); }); on('oLow', () => { this.setQ((this.q + 2) % 3); this.refreshOptions(); }); on('oFps', () => { this.fps = !this.fps; this.refreshOptions(); });
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.pause(); }); addEventListener('blur', () => this.pause());
   },
-  setLow(v) { this.low = v; R3.shadows = !v; R3.scale = v ? .7 : 1; },
-  refreshOptions() { $('oMusic').textContent = 'Music: ' + (Snd.music ? 'on' : 'off'); $('oSfx').textContent = 'Sounds: ' + (Snd.sfx ? 'on' : 'off'); $('oLow').textContent = 'Graphics: ' + (this.low ? 'fast' : 'pretty'); try { localStorage.setItem('santa-world-options', JSON.stringify({ music: Snd.music, sfx: Snd.sfx, low: !!this.low })); } catch (e) { } },
+  // graphics levels: 0 fast, 1 smooth (the normal one), 2 pretty
+  setQ(q) { this.q = q; const g = this.gov = { n: 0, acc: 0, top: q ? 1 : .7, was: 0, good: 0, stuck: false }; R3.scale = g.top; R3.shadows = q > 0; R3.maxDpr = q === 2 ? 2 : 1.25; R3.maxLights = [4, 6, 8][q]; if (q) R3.shadowSize(q === 2 ? 2048 : 1024); },
+  // watch the frame rate. If it drops, draw fewer pixels, then turn shadows off
+  tune(raw) {
+    const g = this.gov; g.acc += raw; if (++g.n < 40) return; const f = g.n / g.acc; g.n = g.acc = 0; if (this.fps) UI.set('fps', Math.round(f) + ' FPS'); if (g.stuck) return;
+    if (g.was) { const better = f > g.was * 1.05; g.was = 0; if (!better && f < 50 && R3.scale <= .6 && !R3.shadows) { g.stuck = true; R3.scale = Math.max(.7, R3.scale); return; } } // fewer pixels do not help here, so stop
+    if (f < 50) { g.good = 0; g.was = f; if (R3.scale > .56) { R3.scale = Math.max(.55, R3.scale * clamp(Math.sqrt(f / 60), .75, .93)); g.top = Math.min(g.top, R3.scale + .12); } else if (R3.shadows && this.q < 2) R3.shadows = false; }
+    else if (f > 57 && ++g.good > 6 && R3.scale < g.top) { g.good = 0; R3.scale = Math.min(g.top, R3.scale + .05); }
+  },
+  refreshOptions() { $('oMusic').textContent = 'Music: ' + (Snd.music ? 'on' : 'off'); $('oSfx').textContent = 'Sounds: ' + (Snd.sfx ? 'on' : 'off'); $('oLow').textContent = 'Graphics: ' + ['fast', 'smooth', 'pretty'][this.q]; $('oFps').textContent = 'Show FPS: ' + (this.fps ? 'on' : 'off'); $('fps').hidden = !this.fps; try { localStorage.setItem('santa-world-options', JSON.stringify({ music: Snd.music, sfx: Snd.sfx, q: this.q, fps: !!this.fps })); } catch (e) { } },
   save() { if (this.mode === 'last' || this.mode === 'end') return; try { if (this.s.done.length || this.s.time > 20) localStorage.setItem(SAVE, JSON.stringify(this.s)); } catch (e) { } },
   load() { try { const s = JSON.parse(localStorage.getItem(SAVE)); return s && Array.isArray(s.done) ? Object.assign(this.fresh(s.mode), s) : null; } catch (e) { return null; } },
   clearSave() { try { localStorage.removeItem(SAVE); } catch (e) { } },
@@ -92,7 +99,7 @@ const Game = {
     if (this.mode === 'fly') this.stepFly(dt); else if (this.mode === 'house' && !this.fading) House.update(dt); else if (this.mode === 'last') Last.update(dt);
     if ((this.mode === 'fly' || this.mode === 'house') && this.s.mode === 'eve' && this.s.done.length < World.houses.length) { this.s.time += dt; if (this.s.time >= NIGHT && !this.fading) this.finish(false); }
     for (const p of this.parts) { p.l -= dt; p.v = V.mad(p.v, V.norm(p.p), -p.g * dt); p.p = V.mad(p.p, p.v, dt); } this.parts = this.parts.filter(p => p.l > 0);
-    if (this.mode === 'fly' || this.mode === 'house') { UI.hud(); if (this.mode === 'fly' && (this.gc = (this.gc || 0) + 1) % 4 === 0) UI.globe(); }
+    if (this.mode === 'fly' || this.mode === 'house') { UI.hud(); if (this.mode === 'fly' && (this.gc = (this.gc || 0) + 1) % 8 === 0) UI.globe(); }
     Input.hit = {};
   },
   stepFly(dt) {

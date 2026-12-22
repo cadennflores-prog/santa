@@ -76,7 +76,7 @@ function star(g, x, y, z, r, e = 3) {
 }
 const palm = (g, x, z, s) => g.at(x, 0, z, x + z, s, g => {
   let p = [0, 0, 0]; for (let i = 1; i < 6; i++) { const q = [i * i * .045, i * .75, 0]; g.bar(p, q, .26 - i * .015, i % 2 ? 0x8d6a42 : 0x7a5936); p = q; }
-  for (let i = 0; i < 7; i++) { const a = i / 7 * 6.283, c = Math.cos(a), d = Math.sin(a), m = [p[0] + c * .9, p[1] + .35, p[2] + d * .9], e = [p[0] + c * 1.9, p[1] - .45, p[2] + d * 1.9], w = [-d * .28, 0, c * .28]; const U = [p[0], p[1] - 3, p[2]]; g.quad(p, V.add(m, w), e, V.sub(m, w), U, i % 2 ? 0x2f9a4d : 0x24813f); }
+  for (let i = 0; i < 7; i++) { const a = i / 7 * 6.283, c = Math.cos(a), d = Math.sin(a), m = [p[0] + c * .9, p[1] + .35, p[2] + d * .9], e = [p[0] + c * 1.9, p[1] - .45, p[2] + d * 1.9], w = [-d * .28, 0, c * .28]; const c2 = i % 2 ? 0x2f9a4d : 0x24813f; [-3, 9].forEach(y => g.quad(p, V.add(m, w), e, V.sub(m, w), [p[0], p[1] + y, p[2]], c2)); }
   g.ball(p[0], p[1] - .12, .18, .15, 0x6b4527, 0, 1, 1, 1, 6);
 });
 const bushTree = (g, x, z, s, a, b, trunk = C.wood) => g.at(x, 0, z, x * 3, s, g => { g.cyl(0, 0, 0, .2, .13, 1.5, 6, trunk); g.ball(0, 2.1, 0, 1, a, 0, 1, .85, 1, 8).ball(.7, 1.75, .3, .62, b, 0, 1, .85, 1, 7).ball(-.6, 1.8, -.35, .66, b, 0, 1, .85, 1, 7); });
