@@ -24,19 +24,19 @@ On a phone or tablet you get a joystick and buttons.
 ## Files
 
 - `index.html` - the page, menus and on-screen display
-- `css/style.css` - how the menus and display look
-- `js/engine.js` - the 3D engine (WebGL 2)
-- `js/models.js` - Santa, reindeer, sleigh, trees and houses
-- `js/world.js` - the planet, its places and where the houses are
-- `js/house.js` - rooms, furniture, sneaking and presents
-- `js/lastdelivery.js` - the Santa's Last Delivery shooter mode (guns, thieves and waves are at the top)
-- `js/audio.js` - music and sound effects
-- `js/input.js` - keyboard and touch controls
-- `js/game.js` - rules, timer, score, camera and saving
+- `style.css` - how the menus and display look
+- `engine.js` - the 3D engine (WebGL 2)
+- `models.js` - Santa, reindeer, sleigh, trees and houses
+- `world.js` - the planet, its places and where the houses are
+- `house.js` - rooms, furniture, sneaking and presents
+- `lastdelivery.js` - the Santa's Last Delivery shooter mode (guns, thieves and waves are at the top)
+- `audio.js` - music and sound effects
+- `input.js` - keyboard and touch controls
+- `game.js` - rules, timer, score, camera and saving
 
 ## Easy things to change
 
-- `NIGHT` at the top of `js/game.js`: how long the night lasts, in seconds
-- `BAG` at the top of `js/game.js`: how many presents fit in the bag
-- `REGIONS` at the top of `js/world.js`: house names, positions, colours and presents wanted
-- `ROOMS` at the top of `js/house.js`: where the furniture goes
+- `NIGHT` at the top of `game.js`: how long the night lasts, in seconds
+- `BAG` at the top of `game.js`: how many presents fit in the bag
+- `REGIONS` at the top of `world.js`: house names, positions, colours and presents wanted
+- `ROOMS` at the top of `house.js`: where the furniture goes
