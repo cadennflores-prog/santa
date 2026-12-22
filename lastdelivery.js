@@ -89,7 +89,7 @@ const Last = {
 
   begin() {
     this.build(); Object.assign(this, { p: { x: 0, y: 0, z: 27, vx: 0, vz: 0, vy: 0, yaw: Math.PI, pitch: 0, hp: 100, step: 0 }, foes: [], shots: [], drops: [], parts: [], wave: -1, queue: [], rest: 3.5, gun: 0, cool: 0, loading: 0, kick: 0, flash: 0, score: 0, kos: 0, heads: 0, time: 0, hurt: 0, shake: 0, won: false, fire: false, look: [0, 0], flowT: 0, spawnT: 0, hit: 0 });
-    this.calm = performance.now() + 250; // ignore the mouse for a moment so the view does not jump
+    Blood.clear(); this.calm = performance.now() + 250; // ignore the mouse for a moment so the view does not jump
     this.mags = GUNS.map(g => g.mag); this.extra = GUNS.map(g => g.extra);
     Game.mode = 'last'; Game.paused = false; document.body.classList.add('last'); UI.show(null); UI.prompt(''); Snd.play('bells'); Snd.wind(0); Snd.fxp('hoho'); this.lock();
     UI.toast('The Naughty List gang wants the last presents!');
@@ -122,19 +122,19 @@ const Last = {
       const d = V.norm(V.add(f, V.add(V.mul(rt, (Math.random() - .5) * 2 * g.spread), V.mul(up, (Math.random() - .5) * 2 * g.spread)))); let t = this.ray(o, d, 90), who = null, head = false;
       for (const e of this.foes) { if (e.out) continue; const s = e.t.s; for (const [y, r, h] of [[1.78, .31, 1], [1.3, .42], [.9, .42], [.4, .34]]) { const q = this.ballHit(o, d, [e.x, y * s, e.z], r * s); if (q >= 0 && q < t) { t = q; who = e; head = !!h; } } }
       const hit = V.mad(o, d, t), n = g.shots > 1 ? 5 : 9; for (let k = 1; k < n; k++) this.parts.push({ p: V.lerp(mz, hit, k / n * Math.min(1, 26 / t)), v: [0, 0, 0], c: g.shots > 1 ? [.5, .8, 1] : k % 2 ? [1, .25, .25] : [1, .9, .9], s: .13, l: .09, m: .09, g: 0 });
-      if (who) { this.damage(who, g.dmg * (head ? 2 : 1) * (g.shots > 1 ? clamp(1.35 - t / 22, .25, 1) : 1), head); this.puff(hit, 4, [[.8, .9, 1], [1, 1, 1]], 4, .22, .4); } else if (t < 89) this.puff(hit, 3, [[.7, .8, 1]], 3, .16, .35);
+      if (who) { Blood.spray(hit, d, g.shots > 1 ? 2 : head ? 9 : 5, head ? 5 : 3.8); this.damage(who, g.dmg * (head ? 2 : 1) * (g.shots > 1 ? clamp(1.35 - t / 22, .25, 1) : 1), head); this.puff(hit, 4, [[.8, .9, 1], [1, 1, 1]], 4, .22, .4); } else if (t < 89) this.puff(hit, 3, [[.7, .8, 1]], 3, .16, .35);
     }
   },
   damage(e, n, head) {
     if (e.out) return; e.hp -= n; e.flash = .1; this.hit = .14; this.hitHead = head; Snd.fxp('hit'); if (e.hp > 0) return;
-    e.out = .001; this.kos++; if (head) this.heads++; this.score += e.t.pts + (head ? 25 : 0); this.puff([e.x, 1.2 * e.t.s, e.z], 26, FAIRY.map(rgb), 9, .34, 1.1); Snd.fxp('star');
+    e.out = .001; this.kos++; if (head) this.heads++; this.score += e.t.pts + (head ? 25 : 0); if (Blood.on) { Blood.spray([e.x, 1.2 * e.t.s, e.z], [0, 0, 0], 20 * e.t.s | 0, 5.5); Blood.splat(e.x - Math.sin(e.a) * .9 * e.t.s, e.z - Math.cos(e.a) * .9 * e.t.s, .95 * e.t.s, .9); this.puff([e.x, .6, e.z], 10, [[.7, .8, 1]], 6, .3, .8); } else this.puff([e.x, 1.2 * e.t.s, e.z], 26, FAIRY.map(rgb), 9, .34, 1.1); Snd.fxp('star');
     const r = Math.random(); if (e.kind === 'heavy' || e.kind === 'boss' || r < .42) this.drops.push({ x: e.x, z: e.z, kind: e.kind === 'heavy' || r < .22 ? 'ammo' : 'cookie', t: 0 });
   },
   boom(p, r, dmg, mine) {
     Snd.fxp('boom'); this.puff(p, 60, [[1, .6, .2], [1, .85, .4], [.8, .9, 1], [1, .25, .2]], 16, .6, .9); this.blast = { p, t: .25 }; const me = this.p, md = Math.hypot(me.x - p[0], me.z - p[2]); this.shake = Math.max(this.shake, clamp(1 - md / 20, 0, 1));
     if (mine) for (const e of this.foes) { const d = Math.hypot(e.x - p[0], e.z - p[2]); if (d < r + .4 * e.t.s) this.damage(e, dmg * clamp(1.25 - d / r, .3, 1)); } else if (md < r) this.ouch(dmg * clamp(1.2 - md / r, .3, 1), p[0], p[2]);
   },
-  ouch(n, x, z) { if (this.p.hp <= 0 || this.won) return; this.p.hp -= n; this.hurt = 1; this.shake = Math.max(this.shake, .35); Snd.fxp('hurt'); if (this.p.hp <= 0) { this.p.hp = 0; this.done(false); } },
+  ouch(n, x, z) { if (this.p.hp <= 0 || this.won) return; this.p.hp -= n; this.hurt = 1; Blood.spray([this.p.x, this.p.y + 1, this.p.z], [0, 0, 0], 5, 3); this.shake = Math.max(this.shake, .35); Snd.fxp('hurt'); if (this.p.hp <= 0) { this.p.hp = 0; this.done(false); } },
   spawn(kind) {
     const S = [[-32, -33], [32, -33], [-33, -4], [33, -4], [-32, 17], [32, 17], [-11, -34], [11, -34], [-33, 34], [33, 34], [-13, -14], [13, -14]].filter(s => Math.hypot(s[0] - this.p.x, s[1] - this.p.z) > 17), far = S.filter(s => !this.sees([s[0], 1.7, s[1]], this.eye())), L = far.length ? far : S, s = kind === 'boss' ? (this.p.z < -8 ? [0, 22] : [0, -24]) : L[Math.random() * L.length | 0], t = THIEVES[kind];
     this.foes.push({ kind, t, hp: t.hp, x: s[0] + Math.random() - .5, y: 0, z: s[1] + Math.random() - .5, a: 0, ph: Math.random() * 6, v: 0, cool: 1 + Math.random(), wind: 0, side: Math.random() < .5 ? 1 : -1, sideT: 0, out: 0, flash: 0 }); this.puff([s[0], .5, s[1]], 14, [[.7, .85, 1]], 6, .4, .7);
@@ -192,6 +192,7 @@ const Last = {
     this.shots = this.shots.filter(b => b.l > 0);
     for (const d of this.drops) { d.t += dt; if (Math.hypot(d.x - p.x, d.z - p.z) < 1.5) { if (d.kind === 'cookie') { if (p.hp >= 100) continue; p.hp = Math.min(100, p.hp + 25); Snd.fxp('munch'); UI.toast('Cookies! +25 health'); } else { this.extra[1] += 8; this.extra[2] += 2; Snd.fxp('reload'); UI.toast('More ammo!'); } d.t = 99; } } this.drops = this.drops.filter(d => d.t < 40);
     for (const a of this.parts) { a.l -= dt; a.v[1] -= a.g * dt; a.p = V.mad(a.p, a.v, dt); if (a.p[1] < .05 && a.g) { a.p[1] = .05; a.v = [a.v[0] * .5, 0, a.v[2] * .5]; } } this.parts = this.parts.filter(a => a.l > 0);
+    Blood.update(dt);
     // the very last delivery
     if (this.won && Math.hypot(p.x, p.z + 28.4) < 3.6) { UI.prompt('Leave the last present'); if (Input.pressed('KeyE')) this.done(true); } else UI.prompt('');
     this.hud();
@@ -212,6 +213,7 @@ const Last = {
     const p = this.p, end = Game.mode === 'lastend', sh = this.shake * .09; let e = this.eye(), f = this.aim(); if (end) { const a = t * .12; e = [Math.sin(a) * 27, 12, -4 + Math.cos(a) * 27]; f = V.norm(V.sub([0, 3, -4], e)); } else f = V.norm(V.add(f, [Math.sin(t * 61) * sh, Math.sin(t * 53) * sh, Math.sin(t * 47) * sh]));
     const env = { t, fov: 1.12 * (innerWidth < innerHeight ? 1.15 : 1), up: [0, 1, 0], eye: e, look: V.add(e, f), sun: V.norm([.45, .75, .4]), sunC: [.95, 1.12, 1.55], sky: [.3, .42, .78], gnd: [.13, .15, .3], fog: [.05, .1, .25], fogK: .00016, exp: 1.12, lights: [], shC: [p.x + f[0] * 14, 0, p.z + f[2] * 14], shR: 32, hor: [.05, .115, .3], top: [.006, .013, .05], aur: .8, dawn: 0 };
     for (const m of this.map) R3.draw(m, null, !m.late);
+    Blood.draw();
     if (this.blast) env.lights.push({ p: V.add(this.blast.p, [0, 1, 0]), c: [6, 3, 1], r: 16 }); if (this.flash > 0) env.lights.push({ p: V.mad(e, f, 1.4), c: [2.4, 1.5, .7], r: 9 });
     this.lampP.map(l => [Math.hypot(l[0] - p.x, l[2] - p.z), l]).sort((a, b) => a[0] - b[0]).forEach(([, l], i) => { R3.pt(l, [1, .62, .25], 2.4, .5); if (i < 4) env.lights.push({ p: l, c: [1.9, 1.15, .5], r: 11 }); }); R3.pt([0, 12.2, 2], [1, .8, .35], 6, .5); env.lights.push({ p: [0, 5, 7], c: [1.2, .8, .4], r: 12 });
     for (const q of this.foes) {

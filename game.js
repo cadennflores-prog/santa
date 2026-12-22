@@ -8,7 +8,7 @@ const UI = {
   toast(t) { const e = $('toast'); e.textContent = t; e.classList.remove('on'); void e.offsetWidth; e.classList.add('on'); },
   prompt(t) { if (this.pt === t) return; this.pt = t; $('prompt').hidden = !t; $('promptText').textContent = t; $('tE').classList.toggle('lit', !!t); },
   set(id, v) { const e = $(id); if (e.textContent !== String(v)) e.textContent = v; },
-  show(id) { ['title', 'modes', 'pause', 'end'].forEach(k => $(k).hidden = k !== id); document.body.classList.toggle('menu', !!id); if (id) { const b = $(id).querySelector('button.big:not([hidden])'); if (b) b.focus({ preventScroll: true }); } },
+  show(id) { ['title', 'modes', 'settings', 'pause', 'end'].forEach(k => $(k).hidden = k !== id); document.body.classList.toggle('menu', !!id); if (id) { const b = $(id).querySelector('button.big:not([hidden])'); if (b) b.focus({ preventScroll: true }); } },
   hud() {
     const G = Game, s = G.s; this.set('bagN', s.bag + ' / ' + BAG); this.set('houseN', s.done.length + ' / ' + World.houses.length); this.set('scoreN', s.score.toLocaleString('en-US'));
     if (s.mode === 'eve') { const m = Math.min(360, s.time / NIGHT * 360) | 0, h = m / 60 | 0; this.set('clockN', (h || 12) + ':' + String(m % 60).padStart(2, '0') + ' AM'); this.set('clockL', s.time > NIGHT * .8 ? 'Hurry, sunrise!' : 'Sunrise at 6:00'); } else { this.set('clockN', 'No rush'); this.set('clockL', 'Relaxed night'); }
@@ -30,12 +30,13 @@ const UI = {
 const Game = {
   mode: 'title', t: 0, magic: 100, parts: [], flakes: [], drift: [0, 0, 0], shake: 0,
   fresh: mode => ({ mode, done: [], bag: BAG, score: 0, time: 0, cookies: 0, caught: 0, perfect: 0 }),
-  init() {
-    if (!R3.init($('view'))) { $('load').textContent = 'This game needs WebGL 2. Try a newer browser, or turn on graphics acceleration.'; return; }
+  async init() {
+    R3.box = $('view'); let want = 'webgl'; try { want = JSON.parse(localStorage.getItem('santa-world-options') || '{}').api || want; } catch (e) { }
+    if (!await R3.use(want) && !await R3.use(want === 'webgpu' ? 'webgl' : 'webgpu')) { $('load').textContent = 'This game needs WebGL 2 or WebGPU. Try a newer browser, or turn on graphics acceleration.'; return; }
     this.s = this.fresh('eve'); Actors.build(); World.build(); Input.init(); Last.wire(); this.resetFlight();
     for (let i = 0; i < 380; i++) this.flakes.push([Math.random() * 60, Math.random() * 60, Math.random() * 60, .6 + Math.random() * .8]);
     this.setQ(1);
-    try { const o = JSON.parse(localStorage.getItem('santa-world-options') || '{}'); if (o.music === false) Snd.music = false; if (o.sfx === false) Snd.sfx = false; this.setQ(o.q === undefined ? (o.low ? 0 : 1) : o.q); this.fps = !!o.fps; } catch (e) { }
+    try { const o = JSON.parse(localStorage.getItem('santa-world-options') || '{}'); if (o.music === false) Snd.music = false; if (o.sfx === false) Snd.sfx = false; this.setQ(o.q === undefined ? (o.low ? 0 : 1) : o.q); this.fps = !!o.fps; Blood.on = o.blood !== false; } catch (e) { }
     this.wire(); this.refreshOptions(); $('load').hidden = true; UI.show('title'); $('cont').hidden = !this.load(true);
     let last = performance.now(), skip = 0;
     const loop = now => {
@@ -46,12 +47,18 @@ const Game = {
   },
   wire() {
     const on = (id, f) => $(id).addEventListener('click', () => { Snd.start(); Input.hit = {}; f(); });
-    on('play', () => this.begin(this.fresh('eve'))); on('modesB', () => UI.show('modes')); on('back', () => UI.show('title')); on('lastB', () => Last.begin()); on('menuB', () => this.toTitle());
+    on('play', () => this.begin(this.fresh('eve'))); on('modesB', () => UI.show('modes')); on('back', () => UI.show('title')); ['setB', 'setB2'].forEach(b => on(b, () => { this.refreshOptions(); UI.show('settings'); })); on('setBack', () => UI.show(this.paused ? 'pause' : 'title')); on('oApi', () => this.switchApi()); on('lastB', () => Last.begin()); on('menuB', () => this.toTitle());
     on('eve', () => this.begin(this.fresh('eve'))); on('relax', () => this.begin(this.fresh('relax'))); on('cont', () => { const s = this.load(); if (s) this.begin(s); });
     on('pauseB', () => this.pause()); on('resume', () => this.resume()); on('quit', () => { this.save(); this.toTitle(); }); on('again', () => { if (this.mode === 'lastend') Last.begin(); else this.begin(this.fresh(this.s.mode)); });
-    on('oMusic', () => { Snd.set('music', !Snd.music); this.refreshOptions(); }); on('oSfx', () => { Snd.set('sfx', !Snd.sfx); this.refreshOptions(); }); on('oLow', () => { this.setQ((this.q + 2) % 3); this.refreshOptions(); }); on('oFps', () => { this.fps = !this.fps; this.refreshOptions(); });
+    on('oMusic', () => { Snd.set('music', !Snd.music); this.refreshOptions(); }); on('oSfx', () => { Snd.set('sfx', !Snd.sfx); this.refreshOptions(); }); on('oLow', () => { this.setQ((this.q + 2) % 3); this.refreshOptions(); }); on('oBlood', () => { Blood.on = !Blood.on; if (!Blood.on) Blood.clear(); this.refreshOptions(); }); on('oFps', () => { this.fps = !this.fps; this.refreshOptions(); });
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.pause(); }); addEventListener('blur', () => this.pause());
   },
+  // swap between WebGL 2 and WebGPU without losing the game
+  async switchApi(to = R3.be.name === 'webgl' ? 'webgpu' : 'webgl') {
+    if (this.swapping) return; this.swapping = true; $('oApi').textContent = 'Switching...'; const ok = await R3.use(to); this.swapping = false; this.setQ(this.q); this.refreshOptions();
+    if (!ok) $('apiInfo').textContent = to === 'webgpu' ? 'WebGPU did not start in this browser, so the game stayed on WebGL 2.' : 'WebGL 2 did not start, so the game stayed on WebGPU.';
+  },
+  apiText() { const i = R3.be.info(); return R3.be.name === 'webgpu' ? 'WebGPU ' + i : i ? 'Your browser is running this on ' + i + '.' : 'Works in almost every browser.'; },
   // graphics levels: 0 fast, 1 smooth (the normal one), 2 pretty
   setQ(q) { this.q = q; const g = this.gov = { n: 0, acc: 0, top: q ? 1 : .7, was: 0, good: 0, stuck: false }; R3.scale = g.top; R3.shadows = q > 0; R3.maxDpr = q === 2 ? 2 : 1.25; R3.maxLights = [4, 6, 8][q]; if (q) R3.shadowSize(q === 2 ? 2048 : 1024); },
   // watch the frame rate. If it drops, draw fewer pixels, then turn shadows off
@@ -61,7 +68,7 @@ const Game = {
     if (f < 50) { g.good = 0; g.was = f; if (R3.scale > .56) { R3.scale = Math.max(.55, R3.scale * clamp(Math.sqrt(f / 60), .75, .93)); g.top = Math.min(g.top, R3.scale + .12); } else if (R3.shadows && this.q < 2) R3.shadows = false; }
     else if (f > 57 && ++g.good > 6 && R3.scale < g.top) { g.good = 0; R3.scale = Math.min(g.top, R3.scale + .05); }
   },
-  refreshOptions() { $('oMusic').textContent = 'Music: ' + (Snd.music ? 'on' : 'off'); $('oSfx').textContent = 'Sounds: ' + (Snd.sfx ? 'on' : 'off'); $('oLow').textContent = 'Graphics: ' + ['fast', 'smooth', 'pretty'][this.q]; $('oFps').textContent = 'Show FPS: ' + (this.fps ? 'on' : 'off'); $('fps').hidden = !this.fps; try { localStorage.setItem('santa-world-options', JSON.stringify({ music: Snd.music, sfx: Snd.sfx, q: this.q, fps: !!this.fps })); } catch (e) { } },
+  refreshOptions() { $('oMusic').textContent = 'Music: ' + (Snd.music ? 'on' : 'off'); $('oSfx').textContent = 'Sounds: ' + (Snd.sfx ? 'on' : 'off'); $('oLow').textContent = 'Graphics: ' + ['fast', 'smooth', 'pretty'][this.q]; $('oApi').textContent = 'Graphics API: ' + (R3.be.name === 'webgpu' ? 'WebGPU' : 'WebGL 2'); $('apiInfo').textContent = this.apiText(); $('oBlood').textContent = 'Blood: ' + (Blood.on ? 'on' : 'off'); $('oFps').textContent = 'Show FPS: ' + (this.fps ? 'on' : 'off'); $('fps').hidden = !this.fps; try { localStorage.setItem('santa-world-options', JSON.stringify({ music: Snd.music, sfx: Snd.sfx, q: this.q, fps: !!this.fps, blood: Blood.on, api: R3.be.name })); } catch (e) { } },
   save() { if (this.mode === 'last' || this.mode === 'end') return; try { if (this.s.done.length || this.s.time > 20) localStorage.setItem(SAVE, JSON.stringify(this.s)); } catch (e) { } },
   load() { try { const s = JSON.parse(localStorage.getItem(SAVE)); return s && Array.isArray(s.done) ? Object.assign(this.fresh(s.mode), s) : null; } catch (e) { return null; } },
   clearSave() { try { localStorage.removeItem(SAVE); } catch (e) { } },

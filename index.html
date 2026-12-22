@@ -9,7 +9,7 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body class="menu">
-<canvas id="view" aria-label="3D view of Santa's sleigh"></canvas>
+<div id="view" role="img" aria-label="3D view of the game"></div>
 <p id="load">Loading the presents...</p>
 
 <div id="hud">
@@ -47,7 +47,7 @@
 <section id="title" class="screen" hidden>
   <h1>Santa's Trip Around the World</h1>
   <p>Fly the sleigh to 20 houses. Go down each chimney, sneak to the tree and leave the presents.</p>
-  <div class="row"><button id="cont" class="big" hidden>Continue</button><button id="play" class="big">Play</button><button id="modesB">Game modes</button></div>
+  <div class="row"><button id="cont" class="big" hidden>Continue</button><button id="play" class="big">Play</button><button id="modesB">Game modes</button><button id="setB">Settings</button></div>
   <dl class="keys">
     <div><dt>W A S D</dt><dd>Drive and walk</dd></div><div><dt>Space / Q</dt><dd>Fly up / down</dd></div><div><dt>Shift</dt><dd>Boost, or sneak indoors</dd></div><div><dt>E</dt><dd>Chimney, presents, cookies</dd></div>
   </dl>
@@ -60,9 +60,13 @@
   <p class="how">Mouse to aim, click to shoot, W A S D to move, Shift to run, Space to jump, R to reload, 1 2 3 to switch guns.</p>
   <button id="back">Back</button>
 </section>
+<section id="settings" class="screen card" hidden>
+  <h2>Settings</h2>
+  <button id="oMusic"></button><button id="oSfx"></button><button id="oLow"></button><button id="oApi"></button><p id="apiInfo"></p><button id="oFps"></button><button id="oBlood"></button><button id="setBack" class="big">Back</button>
+</section>
 <section id="pause" class="screen card" hidden>
   <h2>Paused</h2>
-  <button id="resume" class="big">Keep going</button><button id="oMusic"></button><button id="oSfx"></button><button id="oLow"></button><button id="oFps"></button><button id="quit">Save and quit</button>
+  <button id="resume" class="big">Keep going</button><button id="setB2">Settings</button><button id="quit">Save and quit</button>
 </section>
 <section id="end" class="screen card" hidden>
   <h2 id="endH"></h2><p id="endP"></p>
@@ -71,11 +75,13 @@
 </section>
 
 <script src="engine.js"></script>
+<script src="webgpu.js"></script>
 <script src="models.js"></script>
 <script src="world.js"></script>
 <script src="audio.js"></script>
 <script src="input.js"></script>
 <script src="house.js"></script>
+<script src="blood.js"></script>
 <script src="lastdelivery.js"></script>
 <script src="game.js"></script>
 </body>

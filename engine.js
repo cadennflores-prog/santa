@@ -201,22 +201,24 @@ void main(){
   o=vec4(pow(clamp(c,0.,1.),vec3(.4545)),1.);
 }`;
 
-/* ---------- renderer ---------- */
+/* ---------- renderer ----------
+   R3 is what the game talks to. It works out what is in view, then hands the frame to a
+   "backend" that does the drawing: GLBackend (WebGL 2, below) or GPUBackend (webgpu.js). */
 let gl;
 class Mesh {
   constructor(data) {
-    this.n = data.length / 10; this.vao = gl.createVertexArray(); this.vb = gl.createBuffer();
-    gl.bindVertexArray(this.vao); gl.bindBuffer(gl.ARRAY_BUFFER, this.vb); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-    [[0, 3, 0], [1, 3, 12], [2, 3, 24], [3, 1, 36]].forEach(([i, s, o]) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, s, gl.FLOAT, false, 40, o); });
-    gl.bindVertexArray(null);
+    this.data = data; this.n = data.length / 10; this.late = false; this.dirty = 0;
     // a ball that fits around the whole mesh, used to tell if it is in view
     const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (let i = 0; i < data.length; i += 10) for (let k = 0; k < 3; k++) { const q = data[i + k]; if (q < lo[k]) lo[k] = q; if (q > hi[k]) hi[k] = q; }
-    this.c = V.mul(V.add(lo, hi), .5); this.r = V.len(V.sub(hi, lo)) / 2; this.late = false;
+    this.c = V.mul(V.add(lo, hi), .5); this.r = V.len(V.sub(hi, lo)) / 2;
   }
-  free() { gl.deleteBuffer(this.vb); gl.deleteVertexArray(this.vao); }
+  // call after changing the numbers in data
+  changed(points) { this.n = points; this.dirty++; }
+  free() { if (this.vao) { gl.deleteBuffer(this.vb); gl.deleteVertexArray(this.vao); this.vao = null; } if (this.gpu) { this.gpu.destroy(); this.gpu = null; } }
 }
-const R3 = {
-  scale: 1, maxDpr: 1.25, maxLights: 8, shadows: true, frame: 0, SM: null, list: [], glows: [], pts: [], ident: M.id(),
+
+const GLBackend = {
+  name: 'webgl',
   init(canvas) {
     gl = canvas.getContext('webgl2', { antialias: (window.devicePixelRatio || 1) < 1.6, alpha: false, powerPreference: 'high-performance' });
     if (!gl) return false;
@@ -233,26 +235,90 @@ const R3 = {
       return { p, u };
     };
     this.pMain = prog(VS, FS); this.pDepth = prog(VS_D, FS_D); this.pGlow = prog(VS_G, FS_G); this.pPts = prog(VS_P, FS_P); this.pSky = prog(VS_S, FS_S);
-    this.shTex = gl.createTexture(); this.shadowSize(1024);
+    this.shTex = gl.createTexture(); this.shadowSize(R3.shSize);
     [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE],
       [gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE], [gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL]].forEach(a => gl.texParameteri(gl.TEXTURE_2D, a[0], a[1]));
     this.shFb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, this.shFb);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, this.shTex, 0);
     gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    this.ptN = 6000; this.ptA = new Float32Array(this.ptN * 7); this.ptVao = gl.createVertexArray(); this.ptVb = gl.createBuffer();
-    gl.bindVertexArray(this.ptVao); gl.bindBuffer(gl.ARRAY_BUFFER, this.ptVb); gl.bufferData(gl.ARRAY_BUFFER, this.ptA, gl.DYNAMIC_DRAW);
+    this.ptVao = gl.createVertexArray(); this.ptVb = gl.createBuffer();
+    gl.bindVertexArray(this.ptVao); gl.bindBuffer(gl.ARRAY_BUFFER, this.ptVb); gl.bufferData(gl.ARRAY_BUFFER, R3.ptA, gl.DYNAMIC_DRAW);
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 28, 0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 28, 12);
     this.emptyVao = gl.createVertexArray(); gl.bindVertexArray(null);
-    gl.enable(gl.DEPTH_TEST); this.nPt = 0;
+    gl.enable(gl.DEPTH_TEST);
     return true;
   },
-  shadowSize(n) { this.shSize = n; this.SM = null; gl.bindTexture(gl.TEXTURE_2D, this.shTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, n, n, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null); },
+  // which system the browser is really using underneath
+  info() {
+    const x = gl.getExtension('WEBGL_debug_renderer_info'), r = x ? String(gl.getParameter(x.UNMASKED_RENDERER_WEBGL)) : '', m = /Vulkan|Metal|Direct3D ?\d+|D3D\d+|OpenGL ES|OpenGL/i.exec(r);
+    return m ? m[0].replace(/^(?:D3D|Direct3D ?)(\d+)/i, 'DirectX $1') : '';
+  },
+  shadowSize(n) { gl.bindTexture(gl.TEXTURE_2D, this.shTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, n, n, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null); },
+  bind(m) {
+    if (!m.vao) {
+      m.vao = gl.createVertexArray(); m.vb = gl.createBuffer(); m.seen = m.dirty; gl.bindVertexArray(m.vao); gl.bindBuffer(gl.ARRAY_BUFFER, m.vb); gl.bufferData(gl.ARRAY_BUFFER, m.data, m.dirty ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW);
+      [[0, 3, 0], [1, 3, 12], [2, 3, 24], [3, 1, 36]].forEach(([i, s, o]) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, s, gl.FLOAT, false, 40, o); });
+      return;
+    }
+    gl.bindVertexArray(m.vao); if (m.seen !== m.dirty) { m.seen = m.dirty; gl.bindBuffer(gl.ARRAY_BUFFER, m.vb); gl.bufferSubData(gl.ARRAY_BUFFER, 0, m.data, 0, m.n * 10); }
+  },
+  // f: everything R3.render worked out for this frame
+  frame(e, f) {
+    const { VP, SM, see, cast } = f;
+    gl.enable(gl.CULL_FACE);
+    if (cast) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.shFb); gl.viewport(0, 0, R3.shSize, R3.shSize); gl.clear(gl.DEPTH_BUFFER_BIT);
+      gl.useProgram(this.pDepth.p); gl.uniformMatrix4fv(this.pDepth.u.uVP, false, SM);
+      gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(2, 3);
+      for (const d of cast) { gl.uniformMatrix4fv(this.pDepth.u.uM, false, d[1]); this.bind(d[0]); gl.drawArrays(gl.TRIANGLES, 0, d[0].n); }
+      gl.disable(gl.POLYGON_OFFSET_FILL); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    }
+    gl.viewport(0, 0, this.canvas.width, this.canvas.height); gl.clear(gl.DEPTH_BUFFER_BIT | gl.COLOR_BUFFER_BIT);
+    let { p, u } = this.pMain; gl.useProgram(p);
+    gl.uniformMatrix4fv(u.uVP, false, VP); gl.uniformMatrix4fv(u.uSM, false, SM);
+    gl.uniform3fv(u.uEye, e.eye); gl.uniform3fv(u.uSun, e.sun); gl.uniform3fv(u.uSunC, e.sunC); gl.uniform3fv(u.uUp, e.up); gl.uniform3fv(u.uSky, e.sky); gl.uniform3fv(u.uGnd, e.gnd);
+    gl.uniform3fv(u.uFog, e.fog); gl.uniform1f(u.uFogK, e.fogK); gl.uniform1f(u.uT, e.t); gl.uniform1f(u.uExp, e.exp); gl.uniform1i(u.uShOn, R3.shadows ? 1 : 0);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.shTex); gl.uniform1i(u.uSh, 0);
+    const L = f.lights, lp = new Float32Array(32), lc = new Float32Array(24); L.forEach((l, i) => { lp.set([...l.p, l.r], i * 4); lc.set(l.c, i * 3); });
+    gl.uniform1i(u.uNL, L.length); gl.uniform4fv(u.uLP, lp); gl.uniform3fv(u.uLC, lc);
+    for (const d of see) { gl.uniformMatrix4fv(u.uM, false, d[1]); this.bind(d[0]); gl.drawArrays(gl.TRIANGLES, 0, d[0].n); }
+    gl.disable(gl.CULL_FACE);
+    // sky
+    ({ p, u } = this.pSky); gl.useProgram(p); gl.depthFunc(gl.LEQUAL);
+    gl.uniform3fv(u.uX, f.sx); gl.uniform3fv(u.uY, f.sy); gl.uniform3fv(u.uZ, f.sz); gl.uniform3fv(u.uUp, e.up); gl.uniform3fv(u.uSun, e.sun);
+    gl.uniform3fv(u.uHor, e.hor); gl.uniform3fv(u.uTop, e.top); gl.uniform1f(u.uT, e.t); gl.uniform1f(u.uAur, f.aur); gl.uniform1f(u.uDawn, e.dawn);
+    gl.bindVertexArray(this.emptyVao); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.depthFunc(gl.LESS);
+    // see-through glow on top
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false);
+    ({ p, u } = this.pGlow); gl.useProgram(p); gl.uniformMatrix4fv(u.uVP, false, VP);
+    for (const [m, t, c] of R3.glows) { gl.uniformMatrix4fv(u.uM, false, t); gl.uniform3fv(u.uTint, c); this.bind(m); gl.drawArrays(gl.TRIANGLES, 0, m.n); }
+    ({ p, u } = this.pPts); gl.useProgram(p); gl.uniformMatrix4fv(u.uVP, false, VP); gl.uniform1f(u.uH, f.ptH);
+    gl.bindVertexArray(this.ptVao); gl.bindBuffer(gl.ARRAY_BUFFER, this.ptVb); gl.bufferSubData(gl.ARRAY_BUFFER, 0, R3.ptA, 0, R3.nPt * 7); gl.drawArrays(gl.POINTS, 0, R3.nPt);
+    gl.depthMask(true); gl.disable(gl.BLEND); gl.bindVertexArray(null);
+  }
+};
+
+const R3 = {
+  scale: 1, maxDpr: 1.25, maxLights: 8, shadows: true, shSize: 1024, frame: 0, SM: null, list: [], glows: [], ident: M.id(),
+  ptN: 6000, ptA: new Float32Array(6000 * 7), nPt: 0, be: null, ready: {},
+  // box is the element that holds the picture. Each backend gets a canvas of its own inside it
+  async use(name) {
+    const B = name === 'webgpu' ? GPUBackend : GLBackend;
+    if (!this.ready[name]) {
+      const c = document.createElement('canvas'); c.hidden = true; this.box.append(c); let ok = false;
+      try { ok = await B.init(c); } catch (e) { console.warn('Could not start ' + name, e); }
+      if (!ok) { c.remove(); return false; } this.ready[name] = c;
+    }
+    for (const k in this.ready) this.ready[k].hidden = k !== name;
+    this.canvas = this.ready[name]; this.be = B; this.SM = null; B.shadowSize(this.shSize); return true;
+  },
+  shadowSize(n) { this.shSize = n; this.SM = null; if (this.be) this.be.shadowSize(n); },
   resize() {
-    const c = this.canvas, d = Math.min(window.devicePixelRatio || 1, this.maxDpr) * this.scale, w = Math.max(1, c.clientWidth * d | 0), h = Math.max(1, c.clientHeight * d | 0);
+    const c = this.canvas, d = Math.min(window.devicePixelRatio || 1, this.maxDpr) * this.scale, w = Math.max(1, this.box.clientWidth * d | 0), h = Math.max(1, this.box.clientHeight * d | 0);
     if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
     this.asp = w / h;
   },
-  draw(mesh, m, cast = true) { this.list.push([mesh, m || this.ident, cast, 0, null, 0]); },
+  draw(mesh, m, cast = true) { if (mesh.n) this.list.push([mesh, m || this.ident, cast, 0, null, 0]); },
   // work out where everything is, drop what the camera cannot see, and put near things first
   sort(VP, eye) {
     const pl = [[1, 0], [-1, 0], [1, 1], [-1, 1], [1, 2]].map(([s, r]) => { const p = [0, 1, 2, 3].map(i => VP[i * 4 + 3] + s * VP[i * 4 + r]), l = Math.hypot(p[0], p[1], p[2]); return p.map(q => q / l); }), see = [];
@@ -271,43 +337,17 @@ const R3 = {
   },
   // env: eye, look, up, fov, sun, sunC, sky, gnd, fog, fogK, exp, lights, shC, shR, hor, top, aur, dawn, t
   render(e) {
+    if (!this.be) { this.list.length = this.glows.length = this.nPt = 0; return; }
     this.resize();
-    const P = M.persp(e.fov, this.asp, .3, 700), Vw = M.look(e.eye, e.look, e.up), VP = M.mul(P, Vw);
-    const side = Math.abs(V.dot(e.sun, e.up)) > .98 ? [1, 0, 0] : e.up;
-    const see = this.sort(VP, e.eye); gl.enable(gl.CULL_FACE); this.frame++;
+    const VP = M.mul(M.persp(e.fov, this.asp, .3, 700), M.look(e.eye, e.look, e.up)), see = this.sort(VP, e.eye); this.frame++; this.drawn = see.length;
     // shadows are redrawn every second frame, which nobody can see but saves a lot of work
+    let cast = null;
     if (this.shadows && (!this.SM || this.frame % 2 || this.lastR !== e.shR)) {
-      const SM = this.SM = M.mul(M.ortho(e.shR, 1, e.shR * 4), M.look(V.mad(e.shC, e.sun, e.shR * 2), e.shC, side)); this.lastR = e.shR;
-      gl.bindFramebuffer(gl.FRAMEBUFFER, this.shFb); gl.viewport(0, 0, this.shSize, this.shSize); gl.clear(gl.DEPTH_BUFFER_BIT);
-      gl.useProgram(this.pDepth.p); gl.uniformMatrix4fv(this.pDepth.u.uVP, false, SM);
-      gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(2, 3);
-      for (const [m, t, c, , q, r] of this.list) if (c) { const s = M.pt(SM, q), w = 1 + r / e.shR; if (Math.abs(s[0]) > w || Math.abs(s[1]) > w) continue; gl.uniformMatrix4fv(this.pDepth.u.uM, false, t); gl.bindVertexArray(m.vao); gl.drawArrays(gl.TRIANGLES, 0, m.n); }
-      gl.disable(gl.POLYGON_OFFSET_FILL); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      const side = Math.abs(V.dot(e.sun, e.up)) > .98 ? [1, 0, 0] : e.up, SM = this.SM = M.mul(M.ortho(e.shR, 1, e.shR * 4), M.look(V.mad(e.shC, e.sun, e.shR * 2), e.shC, side)); this.lastR = e.shR;
+      cast = this.list.filter(d => { if (!d[2]) return false; const s = M.pt(SM, d[4]), w = 1 + d[5] / e.shR; return Math.abs(s[0]) < w && Math.abs(s[1]) < w; });
     }
-    const SM = this.SM || this.ident;
-    gl.viewport(0, 0, this.canvas.width, this.canvas.height); gl.clear(gl.DEPTH_BUFFER_BIT | gl.COLOR_BUFFER_BIT);
-    let { p, u } = this.pMain; gl.useProgram(p);
-    gl.uniformMatrix4fv(u.uVP, false, VP); gl.uniformMatrix4fv(u.uSM, false, SM);
-    gl.uniform3fv(u.uEye, e.eye); gl.uniform3fv(u.uSun, e.sun); gl.uniform3fv(u.uSunC, e.sunC); gl.uniform3fv(u.uUp, e.up); gl.uniform3fv(u.uSky, e.sky); gl.uniform3fv(u.uGnd, e.gnd);
-    gl.uniform3fv(u.uFog, e.fog); gl.uniform1f(u.uFogK, e.fogK); gl.uniform1f(u.uT, e.t); gl.uniform1f(u.uExp, e.exp); gl.uniform1i(u.uShOn, this.shadows ? 1 : 0);
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.shTex); gl.uniform1i(u.uSh, 0);
-    const L = e.lights.slice(0, this.maxLights), lp = new Float32Array(32), lc = new Float32Array(24); L.forEach((l, i) => { lp.set([...l.p, l.r], i * 4); lc.set(l.c, i * 3); });
-    gl.uniform1i(u.uNL, L.length); gl.uniform4fv(u.uLP, lp); gl.uniform3fv(u.uLC, lc);
-    for (const [m, t] of see) { gl.uniformMatrix4fv(u.uM, false, t); gl.bindVertexArray(m.vao); gl.drawArrays(gl.TRIANGLES, 0, m.n); }
-    gl.disable(gl.CULL_FACE); this.drawn = see.length;
-    // sky
-    ({ p, u } = this.pSky); gl.useProgram(p); gl.depthFunc(gl.LEQUAL);
-    const th = Math.tan(e.fov / 2), f = V.norm(V.sub(e.look, e.eye)), x = V.norm(V.cross(f, e.up)), y = V.cross(x, f);
-    gl.uniform3fv(u.uX, V.mul(x, th * this.asp)); gl.uniform3fv(u.uY, V.mul(y, th)); gl.uniform3fv(u.uZ, f); gl.uniform3fv(u.uUp, e.up); gl.uniform3fv(u.uSun, e.sun);
-    gl.uniform3fv(u.uHor, e.hor); gl.uniform3fv(u.uTop, e.top); gl.uniform1f(u.uT, e.t); gl.uniform1f(u.uAur, this.maxLights > 4 ? e.aur : 0); gl.uniform1f(u.uDawn, e.dawn);
-    gl.bindVertexArray(this.emptyVao); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.depthFunc(gl.LESS);
-    // see-through glow on top
-    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false);
-    ({ p, u } = this.pGlow); gl.useProgram(p); gl.uniformMatrix4fv(u.uVP, false, VP);
-    for (const [m, t, c] of this.glows) { gl.uniformMatrix4fv(u.uM, false, t); gl.uniform3fv(u.uTint, c); gl.bindVertexArray(m.vao); gl.drawArrays(gl.TRIANGLES, 0, m.n); }
-    ({ p, u } = this.pPts); gl.useProgram(p); gl.uniformMatrix4fv(u.uVP, false, VP); gl.uniform1f(u.uH, this.canvas.height / th * .5);
-    gl.bindVertexArray(this.ptVao); gl.bindBuffer(gl.ARRAY_BUFFER, this.ptVb); gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.ptA, 0, this.nPt * 7); gl.drawArrays(gl.POINTS, 0, this.nPt);
-    gl.depthMask(true); gl.disable(gl.BLEND);
+    const th = Math.tan(e.fov / 2), sz = V.norm(V.sub(e.look, e.eye)), x = V.norm(V.cross(sz, e.up)), y = V.cross(x, sz);
+    this.be.frame(e, { VP, SM: this.SM || this.ident, see, cast, lights: e.lights.slice(0, this.maxLights), sx: V.mul(x, th * this.asp), sy: V.mul(y, th), sz, aur: this.maxLights > 4 ? e.aur : 0, ptH: this.canvas.height / th * .5 });
     this.list.length = 0; this.glows.length = 0; this.nPt = 0;
   }
 };

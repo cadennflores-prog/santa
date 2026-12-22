@@ -2,7 +2,8 @@
 * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
 html, body { height: 100%; overflow: hidden; background: var(--night); color: var(--snow); font: 600 16px/1.35 Nunito, "Trebuchet MS", sans-serif; overscroll-behavior: none; user-select: none; -webkit-user-select: none; }
-#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+#view { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; }
+#view canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
 #load { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; padding: 24px; font-size: 20px; }
 b { font-weight: 800; }
 
@@ -86,6 +87,9 @@ h2 { font: 700 44px/1 "Mountains of Christmas", "Trebuchet MS", serif; }
 #endD { display: grid; gap: 4px; } #endD div { display: flex; justify-content: space-between; } #endD dt { color: var(--soft); } #endD dd { font-weight: 800; font-variant-numeric: tabular-nums; }
 
 #modes { width: min(460px, calc(100vw - 32px)); } .mode { text-align: left; padding: 13px 18px; } .mode b { display: block; font-size: 20px; } .mode span { font-size: 15px; font-weight: 600; color: var(--soft); } .mode.hot { background: var(--red); border-color: var(--red); } .mode.hot span { color: #fff; } .mode:hover { border-color: var(--gold); } .how { font-size: 14px; color: var(--soft); } .touch .how { display: none; }
+
+#settings { gap: 8px; } #settings button { min-height: 44px; padding: 7px 16px; }
+#apiInfo { font-size: 14px; color: var(--soft); margin: -4px 4px 2px; }
 
 /* ---- chimney wipe ---- */
 #wipe { position: fixed; inset: 0; z-index: 4; pointer-events: none; background: #060d1f; clip-path: circle(0 at 50% 50%); transition: clip-path .4s ease-in; }
