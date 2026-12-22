@@ -40,7 +40,7 @@ Open **Settings** and change **Graphics** to fast. **Show FPS** in the same menu
 - `house.js` - rooms, furniture, sneaking and presents
 - `lastdelivery.js` - the Santa's Last Delivery shooter mode (guns, thieves and waves are at the top)
 - `blood.js` - cartoon blood for the shooter mode (turn it on or off in Settings)
-- `vulkan.js` - the Play on Vulkan page in Settings, which builds the Windows download
+- `vulkan.js` - the link to the Vulkan website (`VULKAN_SITE`) and the page that builds the Windows download
 - `audio.js` - music and sound effects
 - `input.js` - keyboard and touch controls
 - `game.js` - rules, timer, score, camera and saving
