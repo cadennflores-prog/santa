@@ -62,7 +62,14 @@
 </section>
 <section id="settings" class="screen card" hidden>
   <h2>Settings</h2>
-  <button id="oMusic"></button><button id="oSfx"></button><button id="oLow"></button><button id="oApi"></button><p id="apiInfo"></p><button id="oFps"></button><button id="oBlood"></button><button id="setBack" class="big">Back</button>
+  <button id="oMusic"></button><button id="oSfx"></button><button id="oLow"></button><button id="oApi"></button><p id="apiInfo"></p><button id="oVulkan" hidden>Play on Vulkan (PC)</button><button id="oFps"></button><button id="oBlood"></button><button id="setBack" class="big">Back</button>
+</section>
+<section id="vulkan" class="screen card" hidden>
+  <h2>Play on Vulkan</h2>
+  <p id="vkText"></p>
+  <button id="vkGet" class="big">Download Vulkan version</button>
+  <ol id="vkSteps"><li>Open the download and unzip the whole folder.</li><li>Double-click Play-With-Vulkan.bat.</li><li>The game opens in its own window.</li></ol>
+  <button id="vkBack">Back</button>
 </section>
 <section id="pause" class="screen card" hidden>
   <h2>Paused</h2>
@@ -82,6 +89,7 @@
 <script src="input.js"></script>
 <script src="house.js"></script>
 <script src="blood.js"></script>
+<script src="vulkan.js"></script>
 <script src="lastdelivery.js"></script>
 <script src="game.js"></script>
 </body>

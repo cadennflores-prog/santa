@@ -89,6 +89,7 @@ h2 { font: 700 44px/1 "Mountains of Christmas", "Trebuchet MS", serif; }
 #modes { width: min(460px, calc(100vw - 32px)); } .mode { text-align: left; padding: 13px 18px; } .mode b { display: block; font-size: 20px; } .mode span { font-size: 15px; font-weight: 600; color: var(--soft); } .mode.hot { background: var(--red); border-color: var(--red); } .mode.hot span { color: #fff; } .mode:hover { border-color: var(--gold); } .how { font-size: 14px; color: var(--soft); } .touch .how { display: none; }
 
 #settings { gap: 8px; } #settings button { min-height: 44px; padding: 7px 16px; }
+#vkSteps { text-align: left; margin: 0; padding-left: 26px; font-size: 15px; display: grid; gap: 5px; }
 #apiInfo { font-size: 14px; color: var(--soft); margin: -4px 4px 2px; }
 
 /* ---- chimney wipe ---- */

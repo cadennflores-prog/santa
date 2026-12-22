@@ -8,7 +8,7 @@ const UI = {
   toast(t) { const e = $('toast'); e.textContent = t; e.classList.remove('on'); void e.offsetWidth; e.classList.add('on'); },
   prompt(t) { if (this.pt === t) return; this.pt = t; $('prompt').hidden = !t; $('promptText').textContent = t; $('tE').classList.toggle('lit', !!t); },
   set(id, v) { const e = $(id); if (e.textContent !== String(v)) e.textContent = v; },
-  show(id) { ['title', 'modes', 'settings', 'pause', 'end'].forEach(k => $(k).hidden = k !== id); document.body.classList.toggle('menu', !!id); if (id) { const b = $(id).querySelector('button.big:not([hidden])'); if (b) b.focus({ preventScroll: true }); } },
+  show(id) { ['title', 'modes', 'settings', 'vulkan', 'pause', 'end'].forEach(k => $(k).hidden = k !== id); document.body.classList.toggle('menu', !!id); if (id) { const b = $(id).querySelector('button.big:not([hidden])'); if (b) b.focus({ preventScroll: true }); } },
   hud() {
     const G = Game, s = G.s; this.set('bagN', s.bag + ' / ' + BAG); this.set('houseN', s.done.length + ' / ' + World.houses.length); this.set('scoreN', s.score.toLocaleString('en-US'));
     if (s.mode === 'eve') { const m = Math.min(360, s.time / NIGHT * 360) | 0, h = m / 60 | 0; this.set('clockN', (h || 12) + ':' + String(m % 60).padStart(2, '0') + ' AM'); this.set('clockL', s.time > NIGHT * .8 ? 'Hurry, sunrise!' : 'Sunrise at 6:00'); } else { this.set('clockN', 'No rush'); this.set('clockL', 'Relaxed night'); }
@@ -47,7 +47,7 @@ const Game = {
   },
   wire() {
     const on = (id, f) => $(id).addEventListener('click', () => { Snd.start(); Input.hit = {}; f(); });
-    on('play', () => this.begin(this.fresh('eve'))); on('modesB', () => UI.show('modes')); on('back', () => UI.show('title')); ['setB', 'setB2'].forEach(b => on(b, () => { this.refreshOptions(); UI.show('settings'); })); on('setBack', () => UI.show(this.paused ? 'pause' : 'title')); on('oApi', () => this.switchApi()); on('lastB', () => Last.begin()); on('menuB', () => this.toTitle());
+    on('play', () => this.begin(this.fresh('eve'))); on('modesB', () => UI.show('modes')); on('back', () => UI.show('title')); ['setB', 'setB2'].forEach(b => on(b, () => { this.refreshOptions(); UI.show('settings'); })); on('setBack', () => UI.show(this.paused ? 'pause' : 'title')); on('oApi', () => this.switchApi()); $('oVulkan').hidden = !Vulkan.isWindows(); on('oVulkan', () => Vulkan.open()); on('vkGet', () => Vulkan.download()); on('vkBack', () => UI.show('settings')); on('lastB', () => Last.begin()); on('menuB', () => this.toTitle());
     on('eve', () => this.begin(this.fresh('eve'))); on('relax', () => this.begin(this.fresh('relax'))); on('cont', () => { const s = this.load(); if (s) this.begin(s); });
     on('pauseB', () => this.pause()); on('resume', () => this.resume()); on('quit', () => { this.save(); this.toTitle(); }); on('again', () => { if (this.mode === 'lastend') Last.begin(); else this.begin(this.fresh(this.s.mode)); });
     on('oMusic', () => { Snd.set('music', !Snd.music); this.refreshOptions(); }); on('oSfx', () => { Snd.set('sfx', !Snd.sfx); this.refreshOptions(); }); on('oLow', () => { this.setQ((this.q + 2) % 3); this.refreshOptions(); }); on('oBlood', () => { Blood.on = !Blood.on; if (!Blood.on) Blood.clear(); this.refreshOptions(); }); on('oFps', () => { this.fps = !this.fps; this.refreshOptions(); });
@@ -58,7 +58,7 @@ const Game = {
     if (this.swapping) return; this.swapping = true; $('oApi').textContent = 'Switching...'; const ok = await R3.use(to); this.swapping = false; this.setQ(this.q); this.refreshOptions();
     if (!ok) $('apiInfo').textContent = to === 'webgpu' ? 'WebGPU did not start in this browser, so the game stayed on WebGL 2.' : 'WebGL 2 did not start, so the game stayed on WebGPU.';
   },
-  apiText() { const i = R3.be.info(); return R3.be.name === 'webgpu' ? 'WebGPU ' + i : i ? 'Your browser is running this on ' + i + '.' : 'Works in almost every browser.'; },
+  apiText() { const i = R3.be.info(); return R3.be.name === 'webgpu' ? 'WebGPU ' + i : R3.be.slow ? 'Running on ' + (i || 'software') + ' without your graphics card, which is slow. Turn on graphics acceleration in your browser settings.' : i ? 'Your browser is running this on ' + i + '.' : 'Works in almost every browser.'; },
   // graphics levels: 0 fast, 1 smooth (the normal one), 2 pretty
   setQ(q) { this.q = q; const g = this.gov = { n: 0, acc: 0, top: q ? 1 : .7, was: 0, good: 0, stuck: false }; R3.scale = g.top; R3.shadows = q > 0; R3.maxDpr = q === 2 ? 2 : 1.25; R3.maxLights = [4, 6, 8][q]; if (q) R3.shadowSize(q === 2 ? 2048 : 1024); },
   // watch the frame rate. If it drops, draw fewer pixels, then turn shadows off

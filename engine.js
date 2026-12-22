@@ -251,6 +251,7 @@ const GLBackend = {
   // which system the browser is really using underneath
   info() {
     const x = gl.getExtension('WEBGL_debug_renderer_info'), r = x ? String(gl.getParameter(x.UNMASKED_RENDERER_WEBGL)) : '', m = /Vulkan|Metal|Direct3D ?\d+|D3D\d+|OpenGL ES|OpenGL/i.exec(r);
+    this.slow = /SwiftShader|llvmpipe|Basic Render/i.test(r); // no graphics card in use
     return m ? m[0].replace(/^(?:D3D|Direct3D ?)(\d+)/i, 'DirectX $1') : '';
   },
   shadowSize(n) { gl.bindTexture(gl.TEXTURE_2D, this.shTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, n, n, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null); },
